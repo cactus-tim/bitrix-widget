@@ -1,0 +1,75 @@
+version: '3.8'
+
+services:
+  # Backend service for development
+  backend-dev:
+    build:
+      context: backend
+      dockerfile: backend/Dockerfile
+    container_name: bitrix24-backend-dev
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - HOST=0.0.0.0
+      - PORT=8000
+      - DEBUG=true
+      - ALLOWED_ORIGINS=*
+    env_file:
+      - backend/.env
+    volumes:
+      - ./backend:/app
+      - /app/venv  # Exclude virtual environment
+    networks:
+      - bitrix24-dev-network
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+    depends_on:
+      - redis-dev
+
+  # Frontend service for development
+  frontend-dev:
+    build:
+      context: frontend/bitrix24-chat-widget
+      dockerfile: frontend/bitrix24-chat-widget/Dockerfile.dev
+    container_name: bitrix24-frontend-dev
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - VITE_API_BASE_URL=http://localhost:8000
+    volumes:
+      - ./frontend/bitrix24-chat-widget:/app
+      - /app/node_modules  # Exclude node_modules
+    networks:
+      - bitrix24-dev-network
+    depends_on:
+      - backend-dev
+
+  # Redis for development
+  redis-dev:
+    image: redis:7-alpine
+    container_name: bitrix24-redis-dev
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    networks:
+      - bitrix24-dev-network
+    command: redis-server
+
+  # Mock N8N service for development
+  mock-n8n-dev:
+    build:
+      context: backend
+      dockerfile: backend/Dockerfile.mock
+    container_name: bitrix24-mock-n8n-dev
+    restart: unless-stopped
+    ports:
+      - "8001:8001"
+    volumes:
+      - ./backend:/app
+    networks:
+      - bitrix24-dev-network
+
+networks:
+  bitrix24-dev-network:
+    driver: bridge

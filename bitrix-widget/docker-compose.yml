@@ -1,0 +1,103 @@
+version: '3.8'
+
+services:
+  # Backend service (FastAPI)
+  backend:
+    build:
+      context: backend
+      dockerfile: backend/Dockerfile
+    container_name: bitrix24-backend
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - HOST=0.0.0.0
+      - PORT=8000
+      - DEBUG=false
+      - ALLOWED_ORIGINS=http://localhost:3000,http://frontend:3000
+    env_file:
+      - backend/.env
+    volumes:
+      - ./backend:/app
+      - /app/venv  # Exclude virtual environment
+    networks:
+      - bitrix24-network
+    healthcheck:
+      test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    depends_on:
+      - redis
+
+  # Frontend service (React + Nginx)
+  frontend:
+    build:
+      context: frontend/bitrix24-chat-widget
+      dockerfile: frontend/bitrix24-chat-widget/Dockerfile
+    container_name: bitrix24-frontend
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - VITE_API_BASE_URL=http://localhost:8000
+    networks:
+      - bitrix24-network
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    depends_on:
+      - backend
+
+  # Redis for caching and session storage
+  redis:
+    image: redis:7-alpine
+    container_name: bitrix24-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - bitrix24-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    command: redis-server --appendonly yes
+
+  # Mock N8N service for testing
+  mock-n8n:
+    build:
+      context: backend
+      dockerfile: backend/Dockerfile.mock
+    container_name: bitrix24-mock-n8n
+    restart: unless-stopped
+    ports:
+      - "8001:8001"
+    networks:
+      - bitrix24-network
+    healthcheck:
+      test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:8001/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    profiles:
+      - testing
+
+volumes:
+  redis_data:
+    driver: local
+
+networks:
+  bitrix24-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
